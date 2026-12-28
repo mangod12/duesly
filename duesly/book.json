@@ -1,0 +1,26 @@
+{
+  "label": "Synthetic book: a small supplier, 12 invoices, 5 bank credits",
+  "as_of": "2026-12-29T11:00:00",
+  "invoices": [
+    {"invoice_id": "INV-1001", "customer": "Ravi Traders", "customer_email": "accounts@ravitraders.example", "amount_minor": 450000, "currency": "INR", "issued_on": "2026-12-01", "terms_days": 15, "reference": "REF1001"},
+    {"invoice_id": "INV-1002", "customer": "Sunrise Interiors", "customer_email": "billing@sunriseinteriors.example", "amount_minor": 120000, "currency": "INR", "issued_on": "2026-11-20", "terms_days": 30, "reference": "REF1002"},
+    {"invoice_id": "INV-1003", "customer": "Kaveri Textiles", "customer_email": "pay@kaveritextiles.example", "amount_minor": 990000, "currency": "INR", "issued_on": "2026-12-05", "terms_days": 15, "reference": "REF1003"},
+    {"invoice_id": "INV-1004", "customer": "Blue Pine Cafe", "customer_email": "owner@bluepine.example", "amount_minor": 65000, "currency": "INR", "issued_on": "2026-11-10", "terms_days": 15, "reference": "REF1004", "dispute_note": "claims two crates were short"},
+    {"invoice_id": "INV-1005", "customer": "Metro Hardware", "customer_email": "metro.hardware@example.com", "amount_minor": 210000, "currency": "INR", "issued_on": "2026-11-01", "terms_days": 30, "reference": "REF1005", "opted_out": true},
+    {"invoice_id": "INV-1006", "customer": "Anand & Sons", "customer_email": "anand.sons@example.com", "amount_minor": 8000, "currency": "INR", "issued_on": "2026-12-01", "terms_days": 15, "reference": "REF1006"},
+    {"invoice_id": "INV-1007", "customer": "Silverline Optics", "customer_email": "ap@silverline.example", "amount_minor": 6000000, "currency": "INR", "issued_on": "2026-11-15", "terms_days": 30, "reference": "REF1007"},
+    {"invoice_id": "INV-1008", "customer": "Green Field Seeds", "customer_email": "greenfield@example.com", "amount_minor": 340000, "currency": "INR", "issued_on": "2026-12-02", "terms_days": 15, "reference": "REF1008", "reminders_sent": 3, "stage": "final", "last_reminder_on": "2026-12-20"},
+    {"invoice_id": "INV-1009", "customer": "Prakash Electricals", "customer_email": "prakash.elec@example.com", "amount_minor": 175000, "currency": "INR", "issued_on": "2026-12-10", "terms_days": 15, "reference": "REF1009"},
+    {"invoice_id": "INV-1010", "customer": "Nila Garments", "customer_email": "nila@example.com", "amount_minor": 280000, "currency": "INR", "issued_on": "2026-11-25", "terms_days": 30, "reference": "REF1010"},
+    {"invoice_id": "INV-1011", "customer": "Coastal Freight", "customer_email": "billing@coastalfreight.example", "amount_minor": 560000, "currency": "INR", "issued_on": "2026-12-03", "terms_days": 15, "reference": "REF1011"},
+    {"invoice_id": "INV-1012", "customer": "Orbit Stationers", "customer_email": "orbit@example.com", "amount_minor": 95000, "currency": "INR", "issued_on": "2026-12-12", "terms_days": 15, "reference": "REF1012"}
+  ],
+  "credits": [
+    {"credit_id": "CR-1", "payer": "Ravi Traders", "amount_minor": 450000, "currency": "INR", "value_date": "2026-12-18", "reference": "REF1001"},
+    {"credit_id": "CR-2", "payer": "Sunrise Interiors", "amount_minor": 60000, "currency": "INR", "value_date": "2026-12-22", "reference": "REF1002"},
+    {"credit_id": "CR-3", "payer": "Nila Garments", "amount_minor": 280000, "currency": "INR", "value_date": "2026-12-24", "reference": ""},
+    {"credit_id": "CR-4", "payer": "Coastal Freight", "amount_minor": 560000, "currency": "INR", "value_date": "2026-12-26", "reference": "REF1011"},
+    {"credit_id": "CR-5", "payer": "Unknown Payer", "amount_minor": 100000, "currency": "INR", "value_date": "2026-12-27", "reference": ""}
+  ],
+  "flaky_invoices": ["INV-1003", "INV-1009", "INV-1012"]
+}

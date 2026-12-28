@@ -93,6 +93,20 @@ template-written reminders in one pass.
   this workload and honest about its ceiling: one writer at a time. A
   multi-writer deployment would move the same lease semantics to Postgres.
 
+## The web demo is stateless on purpose
+
+The page holds the example book (`duesly/book.json`, served at `/api/book`) and
+posts it to `/api/run`. The API validates that book, runs it through the same
+pipeline in an in-memory store, and answers with the invoices, the reminders,
+the audit trail and the metrics for exactly that input. Nothing is written
+anywhere: run it twice and the answers are identical apart from timestamps,
+which is a test.
+
+That is what makes it honest on a serverless host, where there is no durable
+disk and a cold start would otherwise reset the world. The trade is that the
+web demo is a demonstration of the pipeline, not a ledger service; the SQLite
+store in `duesly/store.py` is what a real deployment would keep.
+
 ## What is not built yet
 
 - A real outbound channel (SMTP or an ESP) behind `Mailer.send`.

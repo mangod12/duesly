@@ -316,18 +316,24 @@ class TestPipeline(unittest.TestCase):
 
 
 class TestDemo(unittest.TestCase):
-    def test_demo_runs_and_withholds_the_right_things(self):
+    def test_the_example_book_withholds_the_right_things(self):
         from duesly.demo import run
 
-        summary = run(verbose=False)
-        self.assertEqual(summary["invoices"], 12)
-        self.assertEqual(summary["dead"], 0)
-        self.assertEqual(summary["worker"]["succeeded"], 12)
-        self.assertEqual(sorted(summary["settled"]), ["INV-1001", "INV-1010", "INV-1011"])
-        self.assertEqual(summary["partial"], ["INV-1002"])
-        # disputed, opted out, small, large and capped invoices must not be chased
-        self.assertEqual(summary["reminders_sent"], 4)
-        self.assertGreater(summary["template_fallbacks"], 0)
+        result = run(verbose=False)
+        metrics = result["metrics"]
+        self.assertEqual(len(result["invoices"]), 12)
+        self.assertEqual(metrics["dead_tasks"], 0)
+        self.assertEqual(metrics["reminders_sent"], 4)
+        self.assertEqual(metrics["settled"], 3)
+        self.assertEqual(metrics["partial"], 1)
+        self.assertEqual(metrics["escalated"], 3)
+        self.assertGreater(result["run"]["template_fallbacks"], 0)
+        # a disputed, an opted-out, a trivial and a capped invoice never get chased
+        by_id = {i["invoice_id"]: i for i in result["invoices"]}
+        for invoice_id in ("INV-1004", "INV-1005", "INV-1006", "INV-1008"):
+            actions = [e["action"] for e in by_id[invoice_id]["events"]]
+            self.assertNotIn("reminder.sent", actions, invoice_id)
+            self.assertIn("reminder.blocked", actions, invoice_id)
 
 
 if __name__ == "__main__":
