@@ -9,12 +9,28 @@ from __future__ import annotations
 
 import json
 import os
-from urllib.parse import unquote
+from pathlib import Path
+from urllib.parse import parse_qs, unquote
 
 from .models import SchemaError
 from .simulate import run_book
 
 MAX_BODY_BYTES = 1_000_000
+ROOT = Path(__file__).resolve().parent.parent
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/index.html": ("index.html", "text/html; charset=utf-8"),
+          "/app.js": ("app.js", "application/javascript; charset=utf-8")}
+
+
+def request_path(environ) -> str:
+    """The host rewrites every request to the function, so the real path can
+    arrive as a query parameter. PATH_INFO is the fallback for local runs."""
+    params = parse_qs(environ.get("QUERY_STRING") or "")
+    if params.get("__path"):
+        path = params["__path"][0]
+    else:
+        path = environ.get("PATH_INFO", "/") or "/"
+    return unquote(path) or "/"
 
 
 def _json(payload: object, status: str = "200 OK"):
@@ -24,13 +40,22 @@ def _json(payload: object, status: str = "200 OK"):
 
 def application(environ, start_response):
     method = environ.get("REQUEST_METHOD", "GET").upper()
-    path = unquote(environ.get("PATH_INFO", "/") or "/")
+    path = request_path(environ)
 
     def respond(status: str, body: bytes, ctype: str):
         start_response(status, [("Content-Type", ctype),
                                 ("Content-Length", str(len(body))),
                                 ("Cache-Control", "no-store")])
         return [body]
+
+    if method == "GET" and path in STATIC:
+        name, ctype = STATIC[path]
+        try:
+            body = (ROOT / name).read_bytes()
+        except FileNotFoundError:
+            status, body, ctype2 = _json({"error": "static file missing"}, "500 Internal Server Error")
+            return respond(status, body, ctype2)
+        return respond("200 OK", body, ctype)
 
     if method == "GET" and path == "/api/health":
         status, body, ctype = _json({"ok": True})
