@@ -93,6 +93,17 @@ template-written reminders in one pass.
   this workload and honest about its ceiling: one writer at a time. A
   multi-writer deployment would move the same lease semantics to Postgres.
 
+## Running on a serverless host
+
+`duesly/wsgi.py` exposes the same app as a WSGI callable and `api/index.py`
+wraps it for Vercel, with `vercel.json` carrying the rewrite and include rules.
+The only thing that changes there is where the database lives: a serverless
+filesystem is read-only except `/tmp`, so the book is seeded on the first
+request of each cold start and kept for the life of that instance. The demo
+resets; it is not a durable ledger. Everything judges inspect - the supervisor
+refusals, the reconciliations, the idempotent sends, the audit trail - behaves
+exactly as it does locally.
+
 ## What is not built yet
 
 - A real outbound channel (SMTP or an ESP) behind `Mailer.send`.
