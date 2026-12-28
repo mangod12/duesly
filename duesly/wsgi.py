@@ -1,10 +1,8 @@
-"""A WSGI front end for the same app, so it can run on a serverless host.
+"""A WSGI front end for the same pipeline, shaped for a serverless host.
 
-Nothing about the workflow changes: the same App, the same store, the same
-worker. What changes is where the database lives. Serverless filesystems are
-read-only except /tmp, and /tmp is per instance, so the book is seeded on the
-first request of each cold start and then kept for the life of that instance.
-That is the honest trade: a demo that resets, not a ledger that survives.
+Two routes and one health check. The book arrives in the request body, the run
+happens in memory, and the answer goes back in the response, so there is
+nothing to persist and nothing to seed on a cold start.
 """
 
 from __future__ import annotations
@@ -13,51 +11,61 @@ import json
 import os
 from urllib.parse import unquote
 
-from .server import PAGE, App
+from .models import SchemaError
+from .simulate import run_book
 
-_app: App | None = None
-
-
-def get_app() -> App:
-    global _app
-    if _app is None:
-        _app = App(os.environ.get("DUESLY_DB", "/tmp/duesly.db"))
-    return _app
+MAX_BODY_BYTES = 1_000_000
 
 
-def _json(payload: object) -> bytes:
-    return json.dumps(payload, default=str).encode()
+def _json(payload: object, status: str = "200 OK"):
+    body = json.dumps(payload, default=str).encode()
+    return status, body, "application/json"
 
 
 def application(environ, start_response):
     method = environ.get("REQUEST_METHOD", "GET").upper()
     path = unquote(environ.get("PATH_INFO", "/") or "/")
-    app = get_app()
 
-    def respond(status: str, body: bytes, ctype: str = "application/json"):
-        start_response(status, [("Content-Type", ctype), ("Content-Length", str(len(body)))])
+    def respond(status: str, body: bytes, ctype: str):
+        start_response(status, [("Content-Type", ctype),
+                                ("Content-Length", str(len(body))),
+                                ("Cache-Control", "no-store")])
         return [body]
 
-    if method == "GET" and path in ("/", "/index.html"):
-        return respond("200 OK", PAGE.encode(), "text/html; charset=utf-8")
-    if method == "GET" and path == "/api/state":
-        return respond("200 OK", _json(app.state()))
-    if method == "POST" and path == "/api/run":
-        return respond("200 OK", _json(app.run_queue()))
-    if method == "GET" and path.startswith("/api/invoice/"):
-        invoice_id = path.rsplit("/", 1)[-1]
-        invoice = app.store.get_invoice(invoice_id)
-        if invoice is None:
-            return respond("404 Not Found", b'{"error":"unknown invoice"}')
-        payload = {
-            "invoice": invoice.__dict__ | {"issued_on": invoice.issued_on.isoformat(),
-                                           "due_on": invoice.due_on.isoformat()},
-            "audit": app.store.audit_rows(invoice_id),
-        }
-        return respond("200 OK", _json(payload))
     if method == "GET" and path == "/api/health":
-        return respond("200 OK", b'{"ok":true}')
-    return respond("404 Not Found", b'{"error":"not found"}')
+        status, body, ctype = _json({"ok": True})
+        return respond(status, body, ctype)
+
+    if method == "GET" and path == "/api/book":
+        from .simulate import load_book
+
+        status, body, ctype = _json(load_book())
+        return respond(status, body, ctype)
+
+    if method == "POST" and path == "/api/run":
+        try:
+            length = int(environ.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            length = 0
+        if length > MAX_BODY_BYTES:
+            status, body, ctype = _json({"error": "request body too large"}, "413 Payload Too Large")
+            return respond(status, body, ctype)
+        raw = environ["wsgi.input"].read(length) if length else b""
+        try:
+            book = json.loads(raw or b"{}")
+        except json.JSONDecodeError as exc:
+            status, body, ctype = _json({"error": f"invalid JSON: {exc}"}, "400 Bad Request")
+            return respond(status, body, ctype)
+        try:
+            result = run_book(book)
+        except SchemaError as exc:
+            status, body, ctype = _json({"error": str(exc)}, "422 Unprocessable Entity")
+            return respond(status, body, ctype)
+        status, body, ctype = _json(result)
+        return respond(status, body, ctype)
+
+    status, body, ctype = _json({"error": "not found"}, "404 Not Found")
+    return respond(status, body, ctype)
 
 
 if __name__ == "__main__":  # local check without a serverless host

@@ -1,27 +1,23 @@
-"""The serverless front end has to behave like the local one, including the
-cold-start seed, so these tests drive the WSGI callable directly."""
+"""The serverless path has to behave exactly like the CLI, and it must not keep
+anything between requests: the same posted book gives the same answer twice."""
 
 from __future__ import annotations
 
 import io
 import json
-import os
-import tempfile
 import unittest
 
 from duesly import wsgi
+from duesly.simulate import load_book
 
 
-def call(method: str, path: str, db_path: str):
-    """Call the WSGI app the way a host would, against a given database file."""
-    os.environ["DUESLY_DB"] = db_path
-    os.environ.setdefault("DUESLY_TODAY", "2026-12-28")
-    wsgi._app = None  # force a cold start against this file
+def call(method: str, path: str, body: dict | bytes | None = None):
+    raw = b"" if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
     environ = {
         "REQUEST_METHOD": method,
         "PATH_INFO": path,
-        "wsgi.input": io.BytesIO(b""),
-        "CONTENT_LENGTH": "0",
+        "CONTENT_LENGTH": str(len(raw)),
+        "wsgi.input": io.BytesIO(raw),
     }
     captured = {}
 
@@ -29,65 +25,77 @@ def call(method: str, path: str, db_path: str):
         captured["status"] = status
         captured["headers"] = dict(headers)
 
-    body = b"".join(wsgi.application(environ, start_response))
-    return captured["status"], body
+    payload = b"".join(wsgi.application(environ, start_response))
+    return captured["status"], payload
 
 
-class TestWsgi(unittest.TestCase):
+class TestStatelessApi(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-        self.tmp.close()
-        os.unlink(self.tmp.name)  # a fresh instance: no database yet
-        self.db = self.tmp.name
+        self.book = load_book()
 
-    def tearDown(self):
-        for suffix in ("", "-wal", "-shm"):
-            try:
-                os.unlink(self.db + suffix)
-            except FileNotFoundError:
-                pass
-        wsgi._app = None
-
-    def test_cold_start_serves_the_page(self):
-        status, body = call("GET", "/", self.db)
+    def test_health(self):
+        status, body = call("GET", "/api/health")
         self.assertTrue(status.startswith("200"))
-        self.assertIn(b"Duesly", body)
+        self.assertEqual(json.loads(body), {"ok": True})
 
-    def test_cold_start_seeds_the_book(self):
-        status, body = call("GET", "/api/state", self.db)
+    def test_book_is_served(self):
+        status, body = call("GET", "/api/book")
         self.assertTrue(status.startswith("200"))
-        state = json.loads(body)
-        self.assertEqual(len(state["invoices"]), 12)
-        self.assertEqual(state["reminders_sent"], 0)
+        book = json.loads(body)
+        self.assertEqual(len(book["invoices"]), 12)
+        self.assertEqual(len(book["credits"]), 5)
 
-    def test_run_works_on_the_serverless_path(self):
-        status, body = call("POST", "/api/run", self.db)
+    def test_run_computes_from_the_posted_book(self):
+        status, body = call("POST", "/api/run", self.book)
         self.assertTrue(status.startswith("200"))
         result = json.loads(body)
-        self.assertEqual(result["processed"], 12)
-        self.assertEqual(result["dead"], 0)
-        self.assertEqual(result["outbox"], 4)
+        self.assertEqual(result["run"]["processed"], 12)
+        self.assertEqual(result["metrics"]["reminders_sent"], 4)
+        self.assertEqual(result["metrics"]["settled"], 3)
+        self.assertEqual(result["metrics"]["dead_tasks"], 0)
+        self.assertEqual(len(result["invoices"]), 12)
+        self.assertTrue(result["audit"])
 
-    def test_state_keeps_what_the_run_did(self):
-        call("POST", "/api/run", self.db)
-        _, body = call("GET", "/api/state", self.db)
-        state = json.loads(body)
-        self.assertEqual(state["reminders_sent"], 4)
-        self.assertTrue(any(i["state"] == "paid" for i in state["invoices"]))
+    def test_two_identical_runs_give_identical_answers(self):
+        _, first = call("POST", "/api/run", self.book)
+        _, second = call("POST", "/api/run", self.book)
+        strip = lambda payload: {**json.loads(payload),
+                                 "audit": [{k: v for k, v in row.items() if k != "ts"}
+                                           for row in json.loads(payload)["audit"]]}
+        self.assertEqual(strip(first), strip(second),
+                         "a stateless endpoint must not drift between requests")
 
-    def test_invoice_detail_carries_the_audit(self):
-        call("POST", "/api/run", self.db)
-        status, body = call("GET", "/api/invoice/INV-1004", self.db)
+    def test_a_smaller_book_is_computed_on_its_own(self):
+        book = {"as_of": "2026-12-29T11:00:00",
+                "invoices": [{"invoice_id": "INV-X", "customer": "Only Customer",
+                              "customer_email": "a@b.example", "amount_minor": 50000,
+                              "currency": "INR", "issued_on": "2026-11-20", "terms_days": 15,
+                              "reference": "REFX"}],
+                "credits": []}
+        status, body = call("POST", "/api/run", book)
         self.assertTrue(status.startswith("200"))
-        payload = json.loads(body)
-        self.assertEqual(payload["invoice"]["invoice_id"], "INV-1004")
-        actions = [row["action"] for row in payload["audit"]]
-        self.assertIn("reminder.blocked", actions)
+        result = json.loads(body)
+        self.assertEqual(len(result["invoices"]), 1)
+        self.assertEqual(result["metrics"]["reminders_sent"], 1)
 
-    def test_unknown_paths_and_invoices(self):
-        status, _ = call("GET", "/nope", self.db)
-        self.assertTrue(status.startswith("404"))
-        status, _ = call("GET", "/api/invoice/NOPE-1", self.db)
+    def test_bad_json_is_a_400(self):
+        status, _ = call("POST", "/api/run", b"{not json")
+        self.assertTrue(status.startswith("400"))
+
+    def test_empty_book_is_a_422(self):
+        status, body = call("POST", "/api/run", {"invoices": [], "credits": []})
+        self.assertTrue(status.startswith("422"))
+        self.assertIn("error", json.loads(body))
+
+    def test_oversized_book_is_refused(self):
+        invoices = [{"invoice_id": f"INV-{i}", "customer": "C", "customer_email": "c@d.e",
+                     "amount_minor": 1000, "currency": "INR", "issued_on": "2026-12-01",
+                     "terms_days": 15} for i in range(201)]
+        status, _ = call("POST", "/api/run", {"invoices": invoices, "credits": []})
+        self.assertTrue(status.startswith("422"))
+
+    def test_unknown_paths_are_404(self):
+        status, _ = call("GET", "/nope")
         self.assertTrue(status.startswith("404"))
 
 

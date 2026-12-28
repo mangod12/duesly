@@ -93,16 +93,19 @@ template-written reminders in one pass.
   this workload and honest about its ceiling: one writer at a time. A
   multi-writer deployment would move the same lease semantics to Postgres.
 
-## Running on a serverless host
+## The web demo is stateless on purpose
 
-`duesly/wsgi.py` exposes the same app as a WSGI callable and `api/index.py`
-wraps it for Vercel, with `vercel.json` carrying the rewrite and include rules.
-The only thing that changes there is where the database lives: a serverless
-filesystem is read-only except `/tmp`, so the book is seeded on the first
-request of each cold start and kept for the life of that instance. The demo
-resets; it is not a durable ledger. Everything judges inspect - the supervisor
-refusals, the reconciliations, the idempotent sends, the audit trail - behaves
-exactly as it does locally.
+The page holds the example book (`duesly/book.json`, served at `/api/book`) and
+posts it to `/api/run`. The API validates that book, runs it through the same
+pipeline in an in-memory store, and answers with the invoices, the reminders,
+the audit trail and the metrics for exactly that input. Nothing is written
+anywhere: run it twice and the answers are identical apart from timestamps,
+which is a test.
+
+That is what makes it honest on a serverless host, where there is no durable
+disk and a cold start would otherwise reset the world. The trade is that the
+web demo is a demonstration of the pipeline, not a ledger service; the SQLite
+store in `duesly/store.py` is what a real deployment would keep.
 
 ## What is not built yet
 
