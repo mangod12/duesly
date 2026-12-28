@@ -172,12 +172,14 @@ def make_handler(app: App):
     return Handler
 
 
-def serve(port: int = 8770, db_path: str = DB_PATH) -> None:
+def serve(port: int = 8770, db_path: str = DB_PATH, host: str = "127.0.0.1") -> None:
     app = App(db_path)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
-    print(f"Duesly on http://127.0.0.1:{port}  (db {db_path}, today {today().isoformat()})")
+    httpd = ThreadingHTTPServer((host, port), make_handler(app))
+    print(f"Duesly on http://{host}:{port}  (db {db_path}, today {today().isoformat()})")
     httpd.serve_forever()
 
 
 if __name__ == "__main__":
-    serve(int(os.environ.get("PORT", "8770")))
+    serve(int(os.environ.get("PORT", "8770")),
+          os.environ.get("DUESLY_DB", DB_PATH),
+          os.environ.get("DUESLY_HOST", "127.0.0.1"))
